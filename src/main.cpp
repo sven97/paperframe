@@ -9,6 +9,8 @@
 #include "config.h"
 #include "display.h"
 #include "devlog.h"
+#include "devapi.h"
+#include "devcmd.h"
 #include "logic/quiet_hours.h"
 #include "logic/ota_trial.h"
 #include "logic/stuck_error.h"
@@ -139,7 +141,7 @@ static void doFetchCycle(bool interactive) {
     syncClock();
     recordFetchMetadata();
     devLog.println("updating display (takes ~20-30 s)...");
-    epaper.update();
+    commitFrame("photo");
     devLog.println("done");
     setLed(LedMode::Solid);
 
@@ -167,7 +169,7 @@ static void doFetchCycle(bool interactive) {
 static bool runStatusMode(int32_t vbatMv, int32_t deltaMv, bool haveDelta) {
     devLog.println("drawing status screen (takes ~20-30 s)...");
     setLed(LedMode::Heartbeat);
-    drawStatusScreen(vbatMv, deltaMv, haveDelta); // draws + epaper.update()
+    drawStatusScreen(vbatMv, deltaMv, haveDelta); // draws + commitFrame("status")
     setLed(LedMode::Solid);
     devLog.println("done");
     if (!connectWifi()) return false; // provisioning fallback already drew
@@ -190,7 +192,7 @@ static bool runStatusMode(int32_t vbatMv, int32_t deltaMv, bool haveDelta) {
     setLed(LedMode::Heartbeat);
     if (renderCachedPhoto()) {
         devLog.println("updating display (takes ~20-30 s)...");
-        epaper.update();
+        commitFrame("photo");
         devLog.println("done");
         setLed(LedMode::Solid);
     } else {
@@ -312,6 +314,8 @@ void loop() {
             devLog.println("dev mode: portal up at " + portalUrl());
     }
     servicePortal(); // pumps HTTP + any pending cached-image re-render
+    serviceDevCommands(); // USB-serial !commands (work without Wi-Fi)
+    serviceDevApi();      // queued render fixtures
     if (takePortalFetch()) { // image source changed via /set
         applyUtcOffset(prefs.getLong("tzOff", 0));
         applyOrientation();

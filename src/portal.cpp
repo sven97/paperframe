@@ -1,5 +1,7 @@
 #include "portal.h"
 #include "config.h"
+#include "devapi.h"
+#include "devcmd.h"
 #include "display.h"
 #include "devlog.h"
 #include "net.h"
@@ -13,6 +15,7 @@
 #include "logic/validate.h"
 #include <ESPmDNS.h>
 #include <WebServer.h>
+#include <vector>
 #include <WiFiManager.h>
 #include <time.h>
 
@@ -263,8 +266,64 @@ static void handleDebugKey1() { simulateButtonPress(BTN_INFO); server.send(200, 
 static void handleDebugKey2() { simulateButtonPress(BTN_NEW_PIC); server.send(200, "text/plain", "ok"); }
 static void handleDebugKey3() { simulateButtonPress(BTN_PIN); server.send(200, "text/plain", "ok"); }
 
+// /log: whole buffer, or ?since=<offset> for only what's new. X-Log-Next
+// is the offset to pass next time; X-Log-Truncated: 1 when part of the
+// requested range was already overwritten.
 static void handleLog() {
-    server.send(200, "text/plain", devLog.snapshot());
+    bool truncated = false;
+    String body;
+    const uint64_t next = devLog.totalBytes();
+    if (server.hasArg("since"))
+        body = devLog.since(strtoull(server.arg("since").c_str(), nullptr, 10), truncated);
+    else
+        body = devLog.snapshot();
+    server.sendHeader("X-Log-Next", String((unsigned long long)next));
+    server.sendHeader("X-Log-Truncated", truncated ? "1" : "0");
+    server.send(200, "text/plain", body);
+}
+
+static void handleStatus() { server.send(200, "application/json", devStatusJson()); }
+
+static void handleDebugKey() {
+    if (!devPressKey(server.arg("n").toInt())) {
+        server.send(400, "text/plain", "n must be 1, 2 or 3");
+        return;
+    }
+    server.send(202, "text/plain", "queued");
+}
+
+// POST /debug/render?screen=<name>&<k>=<v>... -- every arg except
+// `screen` is a fixture override (logic/render_fixture.h).
+static void handleDebugRender() {
+    std::vector<DevParam> params;
+    for (int i = 0; i < server.args(); i++) {
+        if (server.argName(i) == "screen" || server.argName(i) == "plain") continue;
+        params.push_back(DevParam{server.argName(i), server.arg(i)});
+    }
+    String err;
+    if (!devQueueRender(server.arg("screen"), params.data(), params.size(), err)) {
+        server.send(400, "text/plain", err);
+        return;
+    }
+    server.send(202, "text/plain", "queued");
+}
+
+static bool httpSink(const uint8_t *data, size_t len, void *) {
+    server.sendContent((const char *)data, len);
+    return true;
+}
+
+// GET /capture.bin: the sprite as packed 4bpp palette indices (see
+// devapi.h); dimensions + palette in headers.
+static void handleCaptureBin() {
+    server.setContentLength(devCaptureBytes());
+    server.sendHeader("X-Width", String(devCaptureWidth()));
+    server.sendHeader("X-Height", String(devCaptureHeight()));
+    server.sendHeader("X-Bpp", "4");
+    server.sendHeader("X-Palette", PANEL_PALETTE_NAMES);
+    server.send(200, "application/octet-stream", "");
+    uint32_t crc;
+    devStreamCapture(httpSink, nullptr, crc);
 }
 
 static void handleDebug() {
@@ -314,6 +373,10 @@ bool startPortal() {
         server.on("/debug/key1", HTTP_POST, handleDebugKey1);
         server.on("/debug/key2", HTTP_POST, handleDebugKey2);
         server.on("/debug/key3", HTTP_POST, handleDebugKey3);
+        server.on("/debug/key", HTTP_POST, handleDebugKey);
+        server.on("/debug/render", HTTP_POST, handleDebugRender);
+        server.on("/status", HTTP_GET, handleStatus);
+        server.on("/capture.bin", HTTP_GET, handleCaptureBin);
         server.on("/log", HTTP_GET, handleLog);
         server.on("/debug", HTTP_GET, handleDebug);
         server.onNotFound(
@@ -338,7 +401,7 @@ static void servicePendingRender() {
     setLed(LedMode::Heartbeat);
     if (renderCachedPhoto()) {
         devLog.println("updating display (takes ~20-30 s)...");
-        epaper.update();
+        commitFrame("photo");
     }
     setLed(LedMode::Solid);
     lastActivityMs = millis(); // the long draw isn't idleness
@@ -350,13 +413,19 @@ bool takePortalFetch() {
     return f;
 }
 
+static bool sessionActive = false;
+bool portalSessionActive() { return sessionActive; }
+
 PortalResult runPortal(uint32_t inactivityTimeoutMs) {
+    sessionActive = true;
     result = PortalResult::Timeout;
     exitRequested = false;
     lastActivityMs = millis();
     while (!exitRequested) {
         server.handleClient();
         servicePendingRender();
+        serviceDevCommands();
+        serviceDevApi();
         if (buttonPressed(BTN_INFO) || consumeSimulatedPress(BTN_INFO)) {
             result = PortalResult::KeyExit;
             break;
@@ -366,6 +435,7 @@ PortalResult runPortal(uint32_t inactivityTimeoutMs) {
     }
     delay(200); // let the last HTTP response flush
     exitRequested = false;
+    sessionActive = false;
     if (!portalPersistent) stopPortal();
     return result;
 }

@@ -169,7 +169,27 @@ its own, and the board can be driven remotely too:
 | `GET /last.jpg` | The last successfully fetched image (JPEG) |
 | `GET /current` | Live capture of the panel right now, full resolution (BMP) |
 | `GET /previous` | Capture of the panel just before the most recent redraw, downscaled to a ~400px thumbnail (BMP) |
-| `POST /debug/key1` `/key2` `/key3` | Simulate a KEY1/KEY2/KEY3 press (status view, refresh image, pin/freeze) — e.g. `curl -X POST http://<name>.local/debug/key2` |
+| `GET /status` | JSON device state: build, mode, battery, Wi-Fi, current `screen`, `frameSeq`/`panelSeq` (bump on every drawn frame / panel push), `pending` |
+| `POST /debug/key?n=1..3` | Simulate a KEY1/KEY2/KEY3 press (status view, refresh image, pin/freeze) — e.g. `curl -X POST 'http://<name>.local/debug/key?n=2'`. `/debug/key1`..`key3` still work |
+| `POST /debug/render?screen=…` | Draw any screen with made-up data: `photo` `status` `onboarding` `error-wifi` `error-image`, plus overrides `battery` `wifi` `ssid` `next` `url` `ip` `id` `msg` `bg=photo\|white`; `panel=0` draws to the framebuffer only (no ~30 s refresh — inspect with `/current` or `/capture.bin`) |
+| `GET /log?since=N` | Only log output after offset N; `X-Log-Next` header is the next N |
+| `GET /capture.bin` | The framebuffer as packed 4-bit palette indices (`X-Width`/`X-Height`/`X-Palette` headers) — exact pixels, ~1 MB |
+
+**Without Wi-Fi — USB serial commands.** The same operations work over
+the USB cable, so a board that can't join Wi-Fi is still fully drivable.
+Lines starting with `!` are commands (`!help`, `!status`, `!key 2`,
+`!render error-wifi battery=5 panel=0`, `!log [since]`, `!capture`);
+replies are framed `@@BEGIN …`/`@@END … ok|err` so they can be picked out
+of the log. `tools/devctl.py` is the host side (pyserial; or `--http
+<host>` for the routes above):
+
+```bash
+tools/devctl.py status
+tools/devctl.py key 2 --wait                       # waits for the panel refresh
+tools/devctl.py render status battery=5 panel=0 --wait
+tools/devctl.py capture frame.png                  # exact framebuffer, palette PNG
+tools/devctl.py log -f
+```
 
 Plugging in the USB cable is *not* itself a wake source — only
 `esp_sleep_enable_timer_wakeup` (the scheduled refresh) and
@@ -195,11 +215,14 @@ src/logic/layout_math.h   fixed 12-column status-screen grid
 src/net.*         Wi-Fi provisioning (WiFiManager), image fetch, timezone+NTP
 src/portal.*      settings web portal (served while the status page shows)
 src/portal_html.h embedded HTML for the settings portal
+src/devapi.*      dev API shared by HTTP + serial: status JSON, keys, render fixtures, capture
+src/devcmd.*      USB-serial !commands (dev mode, no Wi-Fi needed)
 src/power.*       battery ADC + percent curve, LED, deep-sleep entry
 src/state.h       shared globals (prefs, pin state)
 src/ui.*          wake reason, status page, fetch metadata
 src/main.cpp      wake dispatch: which wake does what
 test/             native unit tests (pio test -e native)
+tools/devctl.py   host-side driver for the dev API (serial or --http)
 ```
 
 ## Hardware notes (hard-won)

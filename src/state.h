@@ -8,3 +8,4 @@
 extern Preferences prefs;
 extern bool held; // pin/freeze: timer wakes skip fetching
 extern int32_t lastVbatMv; // most recent battery read (RTC-persisted, main.cpp)
+extern uint32_t bootCount; // wakes since cold boot (RTC-persisted, main.cpp)

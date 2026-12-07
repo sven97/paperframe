@@ -255,14 +255,17 @@ void drawFrameScreen(ScreenState state, const ScreenContent &content) {
     epaper.setTextDatum(TL_DATUM);
 }
 
-void drawStatusScreen(int32_t vbatMv, int32_t deltaMv, bool haveDelta) {
-    ScreenContent content = gatherLiveContent(vbatMv, deltaMv, haveDelta);
+void drawCard(ScreenState state, const ScreenContent &content, bool bgPhoto) {
     snapshotPrevious();
     PortraitScope portrait;
     // The card sits over the retained image -- KEY1 toggles it without
     // changing what's displayed. renderCachedPhoto() repaints the sprite
     // with the current image; white only if there's no cache yet.
-    if (!renderCachedPhoto()) epaper.fillScreen(TFT_WHITE);
-    drawFrameScreen(ScreenState::Normal, content);
-    epaper.update();
+    if (!bgPhoto || !renderCachedPhoto()) epaper.fillScreen(TFT_WHITE);
+    drawFrameScreen(state, content);
+}
+
+void drawStatusScreen(int32_t vbatMv, int32_t deltaMv, bool haveDelta) {
+    drawCard(ScreenState::Normal, gatherLiveContent(vbatMv, deltaMv, haveDelta));
+    commitFrame("status");
 }

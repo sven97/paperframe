@@ -80,12 +80,9 @@ static void showProvisioningScreen() {
     ScreenContent content{};
     content.batteryPct = batteryPercent(readBatteryMv());
     deviceIdFromMac(content.deviceId, sizeof(content.deviceId), ESP.getEfuseMac());
-    snapshotPrevious();
-    PortraitScope portrait;
-    // First boot -- no retained image to sit over.
-    if (!renderCachedPhoto()) epaper.fillScreen(TFT_WHITE);
-    drawFrameScreen(ScreenState::Onboarding, content);
-    epaper.update();
+    // First boot -- no retained image to sit over (drawCard falls back to white).
+    drawCard(ScreenState::Onboarding, content);
+    commitFrame("onboarding");
 }
 
 static bool provisioningScreenShown = false;

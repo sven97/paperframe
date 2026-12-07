@@ -26,3 +26,6 @@ bool takePortalFetch();
 // portal (fresh mDNS name included) once Wi-Fi is back.
 void stopPortal();
 bool portalIsRunning();
+
+// True while runPortal() is looping (the KEY1 status session).
+bool portalSessionActive();
