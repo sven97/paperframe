@@ -12,6 +12,7 @@
 #include "logic/url_template.h"
 #include "logic/firmware_manifest.h"
 #include "logic/firmware_update.h"
+#include "logic/wifi_reason.h"
 #include "ota_state.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -108,7 +109,38 @@ static void configModeCallback(WiFiManager *wm) {
     showProvisioningScreenOnce();
 }
 
+// Disconnect reason codes seen during one connectWifi() call. The event
+// handler runs on the Wi-Fi task, so it only stores codes; connectWifi()
+// logs them afterwards from the main task.
+static constexpr uint8_t kMaxDisconnectReasons = 8;
+static volatile uint8_t disconnectReasons[kMaxDisconnectReasons];
+static volatile uint8_t disconnectReasonCount = 0;
+
+static void onStaDisconnected(WiFiEvent_t, WiFiEventInfo_t info) {
+    uint8_t n = disconnectReasonCount;
+    if (n < kMaxDisconnectReasons) {
+        disconnectReasons[n] = info.wifi_sta_disconnected.reason;
+        disconnectReasonCount = n + 1;
+    }
+}
+
+static void logDisconnectReasons() {
+    uint8_t n = disconnectReasonCount;
+    if (n == 0) return;
+    String line = "wifi: disconnects during connect:";
+    for (uint8_t i = 0; i < n; i++) {
+        uint8_t r = disconnectReasons[i];
+        line += (i ? ", " : " ") + String(r) + " " + wifiReasonLabel(r);
+    }
+    devLog.println(line);
+}
+
 bool connectWifi(bool allowPortal, bool forceRadioReset) {
+    static bool disconnectHandlerRegistered = false;
+    if (!disconnectHandlerRegistered) {
+        WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+        disconnectHandlerRegistered = true;
+    }
     provisioningScreenShown = false; // each attempt may open a fresh portal
     // Both this firmware's settings portal and WiFiManager's captive
     // portal bind port 80 — free ours in case provisioning must open.
@@ -132,8 +164,15 @@ bool connectWifi(bool allowPortal, bool forceRadioReset) {
         delay(100);
         WiFi.mode(WIFI_STA);
     }
-    devLog.println("connecting (saved credentials, or captive portal)...");
+    // Retry before giving up (and, with allowPortal, before opening the
+    // setup portal) -- see WIFI_CONNECT_ATTEMPTS in config.h.
+    wm.setConnectRetries(WIFI_CONNECT_ATTEMPTS);
+    wm.setConnectTimeout(WIFI_CONNECT_TIMEOUT_S);
+    disconnectReasonCount = 0;
+    devLog.printf("connecting (saved credentials, %u attempts x %us, or captive portal)...\n",
+                  (unsigned)WIFI_CONNECT_ATTEMPTS, (unsigned)WIFI_CONNECT_TIMEOUT_S);
     bool ok = wm.autoConnect(AP_NAME);
+    logDisconnectReasons();
     if (ok) {
         devLog.printf("connected to %s, IP %s, RSSI %d dBm\n",
                       WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(),

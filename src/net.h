@@ -10,7 +10,9 @@
 // before attempting to connect — never erases saved credentials, only
 // clears any stuck radio/connection-manager state. The caller passes
 // true once a wake has already failed at least once this outage (see
-// doFetchCycle()'s fetchFailStreak).
+// doFetchCycle()'s fetchFailStreak). Joining is retried
+// WIFI_CONNECT_ATTEMPTS times (config.h) before failing or opening the
+// portal; any disconnect reason codes seen are logged afterwards.
 bool connectWifi(bool allowPortal = true, bool forceRadioReset = false);
 
 // Fetch a photo into the sprite, dithered. On failure fills err with a

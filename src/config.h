@@ -49,6 +49,13 @@ constexpr uint8_t DEFAULT_ROTATION = 0;
 // Soft-AP SSID shown during onboarding.
 inline const char *AP_NAME = "Paperframe-Setup";
 
+// Joining the saved network: WiFiManager re-issues WiFi.begin() up to
+// WIFI_CONNECT_ATTEMPTS times, waiting up to WIFI_CONNECT_TIMEOUT_S each.
+// Its defaults (1 attempt, no timeout) gave up on the first transient
+// rejection in ~1.5 s. Worst case per failed wake: ~30 s radio-on.
+constexpr uint8_t  WIFI_CONNECT_ATTEMPTS  = 3;
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_S = 10;
+
 // Hardware model, shown in the status screen's device zone -- distinct
 // from DEFAULT_DEVICE_NAME (a renamable hostname) and from the "Paperframe"
 // product name.
