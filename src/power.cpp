@@ -155,6 +155,8 @@ void simulateButtonPress(uint8_t pin) {
     else if (pin == BTN_PIN) simPin = true;
 }
 
+bool simulatedPressPending() { return simInfo || simNewPic || simPin; }
+
 bool consumeSimulatedPress(uint8_t pin) {
     if (pin == BTN_INFO && simInfo) { simInfo = false; return true; }
     if (pin == BTN_NEW_PIC && simNewPic) { simNewPic = false; return true; }

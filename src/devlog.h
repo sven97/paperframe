@@ -17,6 +17,12 @@ public:
 
     // Buffered output so far, oldest -> newest.
     String snapshot() const;
+
+    // Absolute offset just past the newest byte (bytes ever logged).
+    uint64_t totalBytes() const;
+
+    // Bytes logged at offsets >= `offset` (see RingLog::since()).
+    String since(uint64_t offset, bool &truncated) const;
 };
 
 extern DevLog devLog;

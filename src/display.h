@@ -15,6 +15,29 @@ extern EPaper epaper;
 // to be read back as its true displayed color (e.g. screencapture.cpp).
 uint16_t truePixelColor(int x, int y);
 
+// Panel palette index of a sprite pixel: 0 white, 1 black, 2 red,
+// 3 yellow, 4 green, 5 blue (PANEL_PALETTE_NAMES order). Same decoding
+// as truePixelColor(); 1 (black) when a pixel matches nothing.
+uint8_t panelPaletteIndex(int x, int y);
+constexpr int PANEL_PALETTE_SIZE = 6;
+inline const char *PANEL_PALETTE_NAMES = "white,black,red,yellow,green,blue";
+
+// Every draw path ends here instead of a bare epaper.update() (see
+// docs/superpowers/specs/2026-12-07-dev-api-v2-design.md): records which
+// screen the sprite now holds and bumps frameSeq; with toPanel, pushes it
+// (~20-30 s) and bumps panelSeq. fixture = drawn by /debug/render, not
+// by real device state. `screen` must be a string literal.
+void commitFrame(const char *screen, bool toPanel = true, bool fixture = false);
+
+struct FrameInfo {
+    const char *screen;   // "" before the first frame
+    bool        fixture;
+    uint32_t    frameSeq; // frames committed to the sprite
+    uint32_t    panelSeq; // frames pushed to the panel
+    bool        panelInSync; // the panel shows the sprite's current frame
+};
+FrameInfo frameInfo();
+
 // Apply the configured orientation (settings.rotation -> setRotation).
 // Call once after epaper.begin(), before any drawing.
 void applyOrientation();

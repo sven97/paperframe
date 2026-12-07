@@ -65,10 +65,19 @@ static const int PALETTE_SIZE = sizeof(PALETTE) / sizeof(PALETTE[0]);
 
 // See the declaration in display.h for why EPaper::readPixel() can't be
 // used for this instead.
-uint16_t truePixelColor(int x, int y) {
+uint8_t panelPaletteIndex(int x, int y) {
     uint32_t raw = (uint32_t)epaper.readPixelValue(x, y);
     int depth = epaper.getColorDepth();
-    if (depth == 16) return (uint16_t)raw; // already a true RGB565 value
+    if (depth == 16) { // true RGB565: nearest palette entry
+        int r = (raw >> 8) & 0xF8, g = (raw >> 3) & 0xFC, b = (raw << 3) & 0xF8;
+        int best = 1, bestD = INT32_MAX;
+        for (int i = 0; i < PALETTE_SIZE; i++) {
+            int dr = r - PALETTE[i].r, dg = g - PALETTE[i].g, db = b - PALETTE[i].b;
+            int d = dr * dr + dg * dg + db * db;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return (uint8_t)best;
+    }
     // 1bpp: drawPixel() only tests idx truthiness (see ditherToPanel's
     // mono fallback comment), not a bitmask -- match truthiness, not
     // bits. 4/8bpp: drawPixel() masks the low nibble/byte directly --
@@ -78,14 +87,36 @@ uint16_t truePixelColor(int x, int y) {
         uint32_t idx = PALETTE[i].idx;
         bool match = mask ? ((idx & mask) == (raw & mask))
                           : ((idx != 0) == (raw != 0));
-        if (match) {
-            uint8_t r = (uint8_t)PALETTE[i].r;
-            uint8_t g = (uint8_t)PALETTE[i].g;
-            uint8_t b = (uint8_t)PALETTE[i].b;
-            return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-        }
+        if (match) return (uint8_t)i;
     }
-    return 0; // no match -- fall back to black rather than garbage
+    return 1; // no match -- fall back to black rather than garbage
+}
+
+uint16_t truePixelColor(int x, int y) {
+    if (epaper.getColorDepth() == 16) return (uint16_t)epaper.readPixelValue(x, y);
+    const PaletteEntry &p = PALETTE[panelPaletteIndex(x, y)];
+    uint8_t r = (uint8_t)p.r, g = (uint8_t)p.g, b = (uint8_t)p.b;
+    return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+// ---- Frame tracking (commitFrame) ---------------------------------------
+static const char *frameScreen = "";
+static bool frameFixture = false;
+static uint32_t frameSeq = 0, panelSeq = 0, panelFrameSeq = 0;
+
+void commitFrame(const char *screen, bool toPanel, bool fixture) {
+    frameScreen = screen;
+    frameFixture = fixture;
+    frameSeq++;
+    if (!toPanel) return;
+    epaper.update();
+    panelSeq++;
+    panelFrameSeq = frameSeq;
+}
+
+FrameInfo frameInfo() {
+    return FrameInfo{frameScreen, frameFixture, frameSeq, panelSeq,
+                     frameSeq > 0 && panelFrameSeq == frameSeq};
 }
 
 // Floyd-Steinberg dither the RGB565 frame down to the panel's palette.
@@ -194,10 +225,7 @@ void showError(const String &msg, ErrorKind kind) {
     // connection -- the network isn't the problem.
     if (kind == ErrorKind::Wifi)
         strncpy(content.wifiBase, "failed", sizeof(content.wifiBase) - 1);
-    snapshotPrevious();
-    PortraitScope portrait;
     // Error card over the last good image (white only if there's no cache).
-    if (!renderCachedPhoto()) epaper.fillScreen(TFT_WHITE);
-    drawFrameScreen(ScreenState::Error, content);
-    epaper.update();
+    drawCard(ScreenState::Error, content);
+    commitFrame(kind == ErrorKind::Image ? "error-image" : "error-wifi");
 }

@@ -16,6 +16,16 @@ size_t DevLog::write(const uint8_t *buffer, size_t size) {
     return written;
 }
 
+uint64_t DevLog::totalBytes() const { return ring.total(); }
+
+String DevLog::since(uint64_t offset, bool &truncated) const {
+    std::string s = ring.since(offset, truncated);
+    String out;
+    out.reserve(s.size());
+    out.concat(s.data(), s.size());
+    return out;
+}
+
 String DevLog::snapshot() const {
     std::string s = ring.snapshot();
     String out;

@@ -19,6 +19,12 @@ void recordFetchMetadata();
 // each a thin wrapper: gather its own ScreenContent, call this.
 void drawFrameScreen(ScreenState state, const ScreenContent &content);
 
+// One card screen into the sprite: snapshotPrevious(), then the card over
+// the cached photo (bgPhoto; white when there's no cache) or plain white.
+// No panel push -- the caller commitFrame()s. Shared by the status /
+// onboarding / error paths and by render fixtures (devapi.cpp).
+void drawCard(ScreenState state, const ScreenContent &content, bool bgPhoto = true);
+
 // Battery/Wi-Fi/next-fetch fields shared by the status and error screens
 // (onboarding has no Wi-Fi/next-fetch data yet -- net.cpp fills its own
 // ScreenContent directly). vbatMv/deltaMv/haveDelta: the caller's own

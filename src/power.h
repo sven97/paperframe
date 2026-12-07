@@ -50,3 +50,6 @@ void simulateButtonPress(uint8_t pin);
 // True once per simulateButtonPress(pin) call (check-and-clear). Unlike
 // buttonPressed(), never blocks -- there's no physical bounce to filter.
 bool consumeSimulatedPress(uint8_t pin);
+
+// True while any simulated press is still waiting to be consumed.
+bool simulatedPressPending();
